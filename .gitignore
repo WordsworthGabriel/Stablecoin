@@ -102,8 +102,6 @@ artifacts/
 *.tsbuildinfo
 
 # Solidity
-*.sol.bak
-
-# Test files
-test-results/
-coverage/
+contracts/artifacts/
+contracts/cache/
+contracts/typechain/
