@@ -3,54 +3,65 @@ pragma solidity ^0.8.19;
 
 /**
  * @title IPriceOracle
- * @dev Interface for price oracle contracts
+ * @dev Interface for price oracle functionality
+ * @author Stablecoin Protocol Team
  */
 interface IPriceOracle {
     /**
-     * @dev Returns the latest price of a token
-     * @param token The token address
-     * @return The price in USD (scaled by 1e8)
+     * @dev Get the latest price of a token in USD
+     * @param token Token address
+     * @return price Price in USD (18 decimals)
+     * @return timestamp Timestamp of the price update
      */
-    function getPrice(address token) external view returns (uint256);
-
+    function getPrice(address token) external view returns (uint256 price, uint256 timestamp);
+    
     /**
-     * @dev Returns the latest price with timestamp
-     * @param token The token address
-     * @return price The price in USD (scaled by 1e8)
-     * @return timestamp The timestamp of the price
+     * @dev Get the latest price of a token in USD with staleness check
+     * @param token Token address
+     * @param maxStaleness Maximum allowed staleness in seconds
+     * @return price Price in USD (18 decimals)
      */
-    function getPriceWithTimestamp(address token) external view returns (uint256 price, uint256 timestamp);
-
+    function getPriceWithStalenessCheck(address token, uint256 maxStaleness) 
+        external 
+        view 
+        returns (uint256 price);
+    
     /**
-     * @dev Updates the price of a token
-     * @param token The token address
-     * @param price The new price in USD (scaled by 1e8)
+     * @dev Update price for a token
+     * @param token Token address
+     * @param price New price in USD (18 decimals)
      */
     function updatePrice(address token, uint256 price) external;
-
+    
     /**
-     * @dev Returns the decimals of the price feed
-     * @return The number of decimals
+     * @dev Check if a token is supported
+     * @param token Token address
+     * @return supported True if token is supported
      */
-    function decimals() external view returns (uint8);
-
+    function isTokenSupported(address token) external view returns (bool supported);
+    
     /**
-     * @dev Checks if a token is supported
-     * @param token The token address
-     * @return True if supported
+     * @dev Add a new token to the oracle
+     * @param token Token address
+     * @param price Initial price in USD (18 decimals)
      */
-    function isTokenSupported(address token) external view returns (bool);
-
+    function addToken(address token, uint256 price) external;
+    
     /**
-     * @dev Adds a new token to the oracle
-     * @param token The token address
-     * @param priceFeed The price feed address
-     */
-    function addToken(address token, address priceFeed) external;
-
-    /**
-     * @dev Removes a token from the oracle
-     * @param token The token address
+     * @dev Remove a token from the oracle
+     * @param token Token address
      */
     function removeToken(address token) external;
+    
+    /**
+     * @dev Get the maximum staleness for price updates
+     * @return staleness Maximum staleness in seconds
+     */
+    function getMaxStaleness() external view returns (uint256 staleness);
+    
+    /**
+     * @dev Set the maximum staleness for price updates
+     * @param staleness Maximum staleness in seconds
+     */
+    function setMaxStaleness(uint256 staleness) external;
 }

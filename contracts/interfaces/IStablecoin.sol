@@ -3,66 +3,36 @@ pragma solidity ^0.8.19;
 
 /**
  * @title IStablecoin
- * @dev Interface for the stablecoin contract
+ * @dev Interface for the main stablecoin contract
+ * @author Stablecoin Protocol Team
  */
 interface IStablecoin {
     /**
-     * @dev Mints stablecoins to a user
-     * @param to The address to mint to
-     * @param amount The amount to mint
+     * @dev Mint stablecoins to a user
+     * @param to Address to mint tokens to
+     * @param amount Amount of tokens to mint
      */
     function mint(address to, uint256 amount) external;
-
+    
     /**
-     * @dev Burns stablecoins from a user
-     * @param from The address to burn from
-     * @param amount The amount to burn
+     * @dev Burn stablecoins from a user
+     * @param from Address to burn tokens from
+     * @param amount Amount of tokens to burn
      */
     function burn(address from, uint256 amount) external;
-
+    
     /**
-     * @dev Returns the total supply of stablecoins
-     * @return The total supply
+     * @dev Get current collateralization ratio for a user
+     * @param user User address
+     * @return ratio Current collateralization ratio (in basis points)
      */
-    function totalSupply() external view returns (uint256);
-
+    function getCollateralizationRatio(address user) external view returns (uint256 ratio);
+    
     /**
-     * @dev Returns the balance of a user
-     * @param account The user address
-     * @return The balance
+     * @dev Check if user can mint additional tokens
+     * @param user User address
+     * @param amount Amount to mint
+     * @return canMint True if user can mint
      */
-    function balanceOf(address account) external view returns (uint256);
-
-    /**
-     * @dev Transfers stablecoins between users
-     * @param to The recipient address
-     * @param amount The amount to transfer
-     * @return Success status
-     */
-    function transfer(address to, uint256 amount) external returns (bool);
-
-    /**
-     * @dev Approves a spender to spend stablecoins
-     * @param spender The spender address
-     * @param amount The amount to approve
-     * @return Success status
-     */
-    function approve(address spender, uint256 amount) external returns (bool);
-
-    /**
-     * @dev Returns the allowance of a spender
-     * @param owner The owner address
-     * @param spender The spender address
-     * @return The allowance
-     */
-    function allowance(address owner, address spender) external view returns (uint256);
-
-    /**
-     * @dev Transfers stablecoins on behalf of another user
-     * @param from The sender address
-     * @param to The recipient address
-     * @param amount The amount to transfer
-     * @return Success status
-     */
-    function transferFrom(address from, address to, uint256 amount) external returns (bool);
+    function canMint(address user, uint256 amount) external view returns (bool canMint);
 }

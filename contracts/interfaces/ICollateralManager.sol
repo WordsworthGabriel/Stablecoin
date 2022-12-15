@@ -3,71 +3,67 @@ pragma solidity ^0.8.19;
 
 /**
  * @title ICollateralManager
- * @dev Interface for managing collateral assets
+ * @dev Interface for collateral management functionality
+ * @author Stablecoin Protocol Team
  */
 interface ICollateralManager {
     /**
-     * @dev Adds collateral to a position
-     * @param user The user address
-     * @param collateralToken The collateral token address
-     * @param amount The amount to add
+     * @dev Add collateral for a user
+     * @param user User address
+     * @param collateralToken Collateral token address
+     * @param amount Amount of collateral to add
      */
     function addCollateral(address user, address collateralToken, uint256 amount) external;
-
+    
     /**
-     * @dev Removes collateral from a position
-     * @param user The user address
-     * @param collateralToken The collateral token address
-     * @param amount The amount to remove
+     * @dev Remove collateral for a user
+     * @param user User address
+     * @param collateralToken Collateral token address
+     * @param amount Amount of collateral to remove
      */
     function removeCollateral(address user, address collateralToken, uint256 amount) external;
-
+    
     /**
-     * @dev Returns the collateral balance of a user
-     * @param user The user address
-     * @param collateralToken The collateral token address
-     * @return The collateral balance
+     * @dev Get total collateral value for a user in USD
+     * @param user User address
+     * @return value Total collateral value in USD (18 decimals)
      */
-    function getCollateralBalance(address user, address collateralToken) external view returns (uint256);
-
+    function getTotalCollateralValue(address user) external view returns (uint256 value);
+    
     /**
-     * @dev Returns the total collateral value of a user
-     * @param user The user address
-     * @return The total collateral value in USD
+     * @dev Get total debt for a user in USD
+     * @param user User address
+     * @return debt Total debt in USD (18 decimals)
      */
-    function getTotalCollateralValue(address user) external view returns (uint256);
-
+    function getTotalDebt(address user) external view returns (uint256 debt);
+    
     /**
-     * @dev Returns the collateralization ratio of a user
-     * @param user The user address
-     * @return The collateralization ratio (in basis points)
+     * @dev Get collateralization ratio for a user
+     * @param user User address
+     * @return ratio Collateralization ratio (in basis points)
      */
-    function getCollateralizationRatio(address user) external view returns (uint256);
-
+    function getCollateralizationRatio(address user) external view returns (uint256 ratio);
+    
     /**
-     * @dev Checks if a position is liquidatable
-     * @param user The user address
-     * @return True if liquidatable
+     * @dev Check if user can mint additional tokens
+     * @param user User address
+     * @param amount Amount to mint
+     * @return canMint True if user can mint
      */
-    function isLiquidatable(address user) external view returns (bool);
-
+    function canMint(address user, uint256 amount) external view returns (bool canMint);
+    
     /**
-     * @dev Liquidates a position
-     * @param user The user address
-     * @param collateralToken The collateral token to liquidate
-     * @param amount The amount to liquidate
+     * @dev Check if user's position is liquidatable
+     * @param user User address
+     * @return liquidatable True if position can be liquidated
+     */
+    function isLiquidatable(address user) external view returns (bool liquidatable);
+    
+    /**
+     * @dev Liquidate a user's position
+     * @param user User address
+     * @param collateralToken Collateral token to liquidate
+     * @param amount Amount of collateral to liquidate
      */
     function liquidate(address user, address collateralToken, uint256 amount) external;
-
-    /**
-     * @dev Returns the minimum collateralization ratio
-     * @return The minimum ratio (in basis points)
-     */
-    function getMinCollateralizationRatio() external view returns (uint256);
-
-    /**
-     * @dev Sets the minimum collateralization ratio
-     * @param ratio The new minimum ratio (in basis points)
-     */
-    function setMinCollateralizationRatio(uint256 ratio) external;
 }
