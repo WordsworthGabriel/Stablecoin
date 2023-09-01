@@ -1,258 +1,335 @@
 // SPDX-License-Identifier: MIT
-pragma solidity ^0.8.19;
+pragma solidity ^0.8.0;
 
 import "@openzeppelin/contracts/access/Ownable.sol";
 import "@openzeppelin/contracts/security/Pausable.sol";
+import "@openzeppelin/contracts/security/ReentrancyGuard.sol";
 
 /**
  * @title MetricsCollector
- * @dev Contract for collecting and storing protocol metrics
- * @author Stablecoin Protocol Team
+ * @dev Collects and stores protocol metrics for monitoring and analytics
  */
-contract MetricsCollector is Ownable, Pausable {
-    // Metric types
-    enum MetricType {
-        TOTAL_SUPPLY,
-        TOTAL_COLLATERAL,
-        COLLATERAL_RATIO,
-        ACTIVE_USERS,
-        TRANSACTION_COUNT,
-        LIQUIDATION_COUNT,
-        FEE_COLLECTED,
-        PRICE_STABILITY
-    }
-    
-    // Metric data structure
-    struct MetricData {
-        uint256 value;
+contract MetricsCollector is Ownable, Pausable, ReentrancyGuard {
+    // Struct to store daily metrics
+    struct DailyMetrics {
+        uint256 totalMinted;
+        uint256 totalBurned;
+        uint256 totalLiquidations;
+        uint256 totalFeesCollected;
+        uint256 activeUsers;
+        uint256 totalCollateralValue;
+        uint256 averageCollateralizationRatio;
         uint256 timestamp;
-        string description;
     }
+
+    // Struct to store user metrics
+    struct UserMetrics {
+        uint256 totalMinted;
+        uint256 totalBurned;
+        uint256 totalFeesPaid;
+        uint256 lastActivity;
+        uint256 activeDays;
+    }
+
+    // Mapping to store daily metrics by date
+    mapping(uint256 => DailyMetrics) public dailyMetrics;
     
-    // State variables
-    mapping(MetricType => MetricData[]) public metrics;
-    mapping(MetricType => uint256) public latestValues;
-    mapping(MetricType => uint256) public totalValues;
+    // Mapping to store user metrics
+    mapping(address => UserMetrics) public userMetrics;
+    
+    // Array to store all daily metric dates
+    uint256[] public metricDates;
+    
+    // Current day's metrics
+    DailyMetrics public currentDayMetrics;
+    
+    // Protocol addresses
+    address public stablecoin;
+    address public collateralManager;
+    address public priceOracle;
     
     // Events
-    event MetricRecorded(MetricType indexed metricType, uint256 value, uint256 timestamp);
-    event MetricBatchRecorded(MetricType[] metricTypes, uint256[] values, uint256 timestamp);
-    event MetricTypeAdded(MetricType metricType, string description);
-    event MetricTypeRemoved(MetricType metricType);
+    event MetricsUpdated(
+        uint256 indexed date,
+        uint256 totalMinted,
+        uint256 totalBurned,
+        uint256 totalLiquidations
+    );
     
-    // Modifiers
-    modifier onlyAuthorized() {
-        require(msg.sender == owner() || isAuthorized(msg.sender), "MetricsCollector: Not authorized");
-        _;
-    }
-    
-    // Authorization mapping
-    mapping(address => bool) public authorized;
-    
+    event UserMetricsUpdated(
+        address indexed user,
+        uint256 totalMinted,
+        uint256 totalBurned
+    );
+
     constructor() {
-        // Initialize with default metrics
-        _addDefaultMetrics();
+        // Initialize current day metrics
+        currentDayMetrics.timestamp = block.timestamp;
     }
-    
+
     /**
-     * @dev Record a single metric
-     * @param metricType Type of metric
-     * @param value Metric value
-     * @param description Optional description
+     * @dev Set protocol addresses
+     * @param _stablecoin Address of the stablecoin contract
+     * @param _collateralManager Address of the collateral manager contract
+     * @param _priceOracle Address of the price oracle contract
      */
-    function recordMetric(
-        MetricType metricType,
-        uint256 value,
-        string memory description
-    ) external onlyAuthorized whenNotPaused {
-        _recordMetric(metricType, value, description);
+    function setProtocolAddresses(
+        address _stablecoin,
+        address _collateralManager,
+        address _priceOracle
+    ) external onlyOwner {
+        stablecoin = _stablecoin;
+        collateralManager = _collateralManager;
+        priceOracle = _priceOracle;
     }
-    
+
     /**
-     * @dev Record multiple metrics in a batch
-     * @param metricTypes Array of metric types
-     * @param values Array of values
-     * @param descriptions Array of descriptions
+     * @dev Record minting event
+     * @param user Address of the user
+     * @param amount Amount minted
      */
-    function recordBatchMetrics(
-        MetricType[] memory metricTypes,
-        uint256[] memory values,
-        string[] memory descriptions
-    ) external onlyAuthorized whenNotPaused {
-        require(metricTypes.length == values.length, "MetricsCollector: Array length mismatch");
-        require(metricTypes.length == descriptions.length, "MetricsCollector: Array length mismatch");
+    function recordMint(address user, uint256 amount) external {
+        require(msg.sender == stablecoin, "MetricsCollector: Only stablecoin");
         
-        uint256 timestamp = block.timestamp;
+        _updateCurrentDayMetrics();
+        currentDayMetrics.totalMinted += amount;
         
-        for (uint256 i = 0; i < metricTypes.length; i++) {
-            _recordMetric(metricTypes[i], values[i], descriptions[i]);
+        _updateUserMetrics(user);
+        userMetrics[user].totalMinted += amount;
+        userMetrics[user].lastActivity = block.timestamp;
+        
+        emit UserMetricsUpdated(user, userMetrics[user].totalMinted, userMetrics[user].totalBurned);
+    }
+
+    /**
+     * @dev Record burning event
+     * @param user Address of the user
+     * @param amount Amount burned
+     */
+    function recordBurn(address user, uint256 amount) external {
+        require(msg.sender == stablecoin, "MetricsCollector: Only stablecoin");
+        
+        _updateCurrentDayMetrics();
+        currentDayMetrics.totalBurned += amount;
+        
+        _updateUserMetrics(user);
+        userMetrics[user].totalBurned += amount;
+        userMetrics[user].lastActivity = block.timestamp;
+        
+        emit UserMetricsUpdated(user, userMetrics[user].totalMinted, userMetrics[user].totalBurned);
+    }
+
+    /**
+     * @dev Record liquidation event
+     * @param user Address of the liquidated user
+     * @param collateralAmount Amount of collateral liquidated
+     * @param stablecoinAmount Amount of stablecoin debt cleared
+     */
+    function recordLiquidation(
+        address user,
+        uint256 collateralAmount,
+        uint256 stablecoinAmount
+    ) external {
+        require(msg.sender == collateralManager, "MetricsCollector: Only collateral manager");
+        
+        _updateCurrentDayMetrics();
+        currentDayMetrics.totalLiquidations += 1;
+        
+        _updateUserMetrics(user);
+        userMetrics[user].lastActivity = block.timestamp;
+    }
+
+    /**
+     * @dev Record fee collection
+     * @param amount Amount of fees collected
+     */
+    function recordFeeCollection(uint256 amount) external {
+        require(msg.sender == stablecoin, "MetricsCollector: Only stablecoin");
+        
+        _updateCurrentDayMetrics();
+        currentDayMetrics.totalFeesCollected += amount;
+    }
+
+    /**
+     * @dev Update collateral value metrics
+     * @param totalValue Total collateral value in USD
+     * @param averageRatio Average collateralization ratio
+     */
+    function updateCollateralMetrics(
+        uint256 totalValue,
+        uint256 averageRatio
+    ) external {
+        require(msg.sender == collateralManager, "MetricsCollector: Only collateral manager");
+        
+        _updateCurrentDayMetrics();
+        currentDayMetrics.totalCollateralValue = totalValue;
+        currentDayMetrics.averageCollateralizationRatio = averageRatio;
+    }
+
+    /**
+     * @dev Update active users count
+     * @param count Number of active users
+     */
+    function updateActiveUsers(uint256 count) external {
+        require(msg.sender == collateralManager, "MetricsCollector: Only collateral manager");
+        
+        _updateCurrentDayMetrics();
+        currentDayMetrics.activeUsers = count;
+    }
+
+    /**
+     * @dev Get daily metrics for a specific date
+     * @param date Date in YYYYMMDD format
+     * @return metrics Daily metrics struct
+     */
+    function getDailyMetrics(uint256 date) external view returns (DailyMetrics memory) {
+        return dailyMetrics[date];
+    }
+
+    /**
+     * @dev Get user metrics
+     * @param user Address of the user
+     * @return metrics User metrics struct
+     */
+    function getUserMetrics(address user) external view returns (UserMetrics memory) {
+        return userMetrics[user];
+    }
+
+    /**
+     * @dev Get all metric dates
+     * @return dates Array of all metric dates
+     */
+    function getAllMetricDates() external view returns (uint256[] memory) {
+        return metricDates;
+    }
+
+    /**
+     * @dev Get metrics for a date range
+     * @param startDate Start date in YYYYMMDD format
+     * @param endDate End date in YYYYMMDD format
+     * @return metrics Array of daily metrics
+     */
+    function getMetricsRange(
+        uint256 startDate,
+        uint256 endDate
+    ) external view returns (DailyMetrics[] memory) {
+        require(startDate <= endDate, "MetricsCollector: Invalid date range");
+        
+        uint256 count = 0;
+        for (uint256 i = 0; i < metricDates.length; i++) {
+            if (metricDates[i] >= startDate && metricDates[i] <= endDate) {
+                count++;
+            }
         }
         
-        emit MetricBatchRecorded(metricTypes, values, timestamp);
-    }
-    
-    /**
-     * @dev Get latest value for a metric type
-     * @param metricType Type of metric
-     * @return value Latest value
-     */
-    function getLatestValue(MetricType metricType) external view returns (uint256 value) {
-        return latestValues[metricType];
-    }
-    
-    /**
-     * @dev Get total value for a metric type
-     * @param metricType Type of metric
-     * @return value Total value
-     */
-    function getTotalValue(MetricType metricType) external view returns (uint256 value) {
-        return totalValues[metricType];
-    }
-    
-    /**
-     * @dev Get metric history
-     * @param metricType Type of metric
-     * @param limit Maximum number of records to return
-     * @return data Array of metric data
-     */
-    function getMetricHistory(MetricType metricType, uint256 limit) 
-        external 
-        view 
-        returns (MetricData[] memory data) 
-    {
-        MetricData[] memory allData = metrics[metricType];
-        uint256 dataLength = allData.length;
+        DailyMetrics[] memory metrics = new DailyMetrics[](count);
+        uint256 index = 0;
         
-        if (limit == 0 || limit >= dataLength) {
-            return allData;
+        for (uint256 i = 0; i < metricDates.length; i++) {
+            if (metricDates[i] >= startDate && metricDates[i] <= endDate) {
+                metrics[index] = dailyMetrics[metricDates[i]];
+                index++;
+            }
         }
         
-        data = new MetricData[](limit);
-        uint256 startIndex = dataLength - limit;
+        return metrics;
+    }
+
+    /**
+     * @dev Get protocol summary
+     * @return totalMinted Total amount minted
+     * @return totalBurned Total amount burned
+     * @return totalLiquidations Total number of liquidations
+     * @return totalFeesCollected Total fees collected
+     * @return activeUsers Current active users
+     */
+    function getProtocolSummary() external view returns (
+        uint256 totalMinted,
+        uint256 totalBurned,
+        uint256 totalLiquidations,
+        uint256 totalFeesCollected,
+        uint256 activeUsers
+    ) {
+        totalMinted = currentDayMetrics.totalMinted;
+        totalBurned = currentDayMetrics.totalBurned;
+        totalLiquidations = currentDayMetrics.totalLiquidations;
+        totalFeesCollected = currentDayMetrics.totalFeesCollected;
+        activeUsers = currentDayMetrics.activeUsers;
+    }
+
+    /**
+     * @dev Update current day metrics
+     */
+    function _updateCurrentDayMetrics() internal {
+        uint256 currentDate = _getCurrentDate();
         
-        for (uint256 i = 0; i < limit; i++) {
-            data[i] = allData[startIndex + i];
+        if (currentDayMetrics.timestamp < currentDate) {
+            // Save previous day's metrics
+            uint256 previousDate = currentDayMetrics.timestamp;
+            dailyMetrics[previousDate] = currentDayMetrics;
+            metricDates.push(previousDate);
+            
+            // Reset current day metrics
+            currentDayMetrics = DailyMetrics({
+                totalMinted: 0,
+                totalBurned: 0,
+                totalLiquidations: 0,
+                totalFeesCollected: 0,
+                activeUsers: 0,
+                totalCollateralValue: 0,
+                averageCollateralizationRatio: 0,
+                timestamp: currentDate
+            });
         }
-        
-        return data;
     }
-    
+
     /**
-     * @dev Get metric statistics
-     * @param metricType Type of metric
-     * @return minValue Minimum value
-     * @return maxValue Maximum value
-     * @return avgValue Average value
-     * @return count Number of records
+     * @dev Update user metrics
+     * @param user Address of the user
      */
-    function getMetricStatistics(MetricType metricType) 
-        external 
-        view 
-        returns (
-            uint256 minValue,
-            uint256 maxValue,
-            uint256 avgValue,
-            uint256 count
-        ) 
-    {
-        MetricData[] memory data = metrics[metricType];
-        count = data.length;
-        
-        if (count == 0) {
-            return (0, 0, 0, 0);
+    function _updateUserMetrics(address user) internal {
+        if (userMetrics[user].lastActivity == 0) {
+            userMetrics[user].activeDays = 1;
+        } else {
+            uint256 lastActivityDate = _getDateFromTimestamp(userMetrics[user].lastActivity);
+            uint256 currentDate = _getCurrentDate();
+            
+            if (lastActivityDate < currentDate) {
+                userMetrics[user].activeDays += 1;
+            }
         }
-        
-        minValue = data[0].value;
-        maxValue = data[0].value;
-        uint256 sum = 0;
-        
-        for (uint256 i = 0; i < count; i++) {
-            uint256 value = data[i].value;
-            if (value < minValue) minValue = value;
-            if (value > maxValue) maxValue = value;
-            sum += value;
-        }
-        
-        avgValue = sum / count;
-        
-        return (minValue, maxValue, avgValue, count);
     }
-    
+
     /**
-     * @dev Add authorized address
-     * @param account Address to authorize
+     * @dev Get current date in YYYYMMDD format
+     * @return date Current date
      */
-    function addAuthorized(address account) external onlyOwner {
-        require(account != address(0), "MetricsCollector: Invalid address");
-        authorized[account] = true;
+    function _getCurrentDate() internal view returns (uint256) {
+        return _getDateFromTimestamp(block.timestamp);
     }
-    
+
     /**
-     * @dev Remove authorized address
-     * @param account Address to remove authorization
+     * @dev Get date from timestamp in YYYYMMDD format
+     * @param timestamp Timestamp to convert
+     * @return date Date in YYYYMMDD format
      */
-    function removeAuthorized(address account) external onlyOwner {
-        authorized[account] = false;
+    function _getDateFromTimestamp(uint256 timestamp) internal pure returns (uint256) {
+        // This is a simplified implementation
+        // In production, you would use a proper date library
+        return timestamp / 86400; // Days since epoch
     }
-    
+
     /**
-     * @dev Check if address is authorized
-     * @param account Address to check
-     * @return isAuthorized True if authorized
-     */
-    function isAuthorized(address account) public view returns (bool) {
-        return authorized[account];
-    }
-    
-    /**
-     * @dev Pause contract
+     * @dev Pause the contract
      */
     function pause() external onlyOwner {
         _pause();
     }
-    
+
     /**
-     * @dev Unpause contract
+     * @dev Unpause the contract
      */
     function unpause() external onlyOwner {
         _unpause();
-    }
-    
-    /**
-     * @dev Internal function to record a metric
-     * @param metricType Type of metric
-     * @param value Metric value
-     * @param description Description
-     */
-    function _recordMetric(
-        MetricType metricType,
-        uint256 value,
-        string memory description
-    ) internal {
-        uint256 timestamp = block.timestamp;
-        
-        MetricData memory data = MetricData({
-            value: value,
-            timestamp: timestamp,
-            description: description
-        });
-        
-        metrics[metricType].push(data);
-        latestValues[metricType] = value;
-        totalValues[metricType] += value;
-        
-        emit MetricRecorded(metricType, value, timestamp);
-    }
-    
-    /**
-     * @dev Add default metrics
-     */
-    function _addDefaultMetrics() internal {
-        // Initialize default metrics with zero values
-        for (uint256 i = 0; i < uint256(MetricType.PRICE_STABILITY) + 1; i++) {
-            MetricType metricType = MetricType(i);
-            latestValues[metricType] = 0;
-            totalValues[metricType] = 0;
-        }
     }
 }
