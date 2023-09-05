@@ -2,262 +2,264 @@ const { ethers } = require('hardhat');
 const fs = require('fs');
 const path = require('path');
 
-/**
- * Production Deployment Script
- * Deploys contracts to mainnet with proper configuration
- */
-
 async function main() {
-  console.log('🚀 Starting production deployment...\n');
+  console.log('Starting production deployment...');
 
-  // Verify we're on mainnet
-  const network = await ethers.provider.getNetwork();
-  if (network.chainId !== 1) {
-    throw new Error('This script should only be run on mainnet');
-  }
-
-  // Get deployer account
+  // Get the deployer account
   const [deployer] = await ethers.getSigners();
-  console.log('Deploying with account:', deployer.address);
-  console.log('Account balance:', ethers.utils.formatEther(await deployer.getBalance()));
+  console.log('Deploying contracts with account:', deployer.address);
+  console.log('Account balance:', (await deployer.getBalance()).toString());
 
-  // Production configuration
-  const config = {
-    stablecoin: {
-      name: 'Stablecoin USD',
-      symbol: 'USD',
-    },
-    governance: {
-      votingDelay: 1, // 1 block
-      votingPeriod: 17280, // ~3 days
-      proposalThreshold: ethers.utils.parseEther('100000'), // 100k tokens
-      quorumNumerator: 4, // 4%
-    },
-    collateral: {
-      minRatio: 15000, // 150%
-      liquidationThreshold: 12000, // 120%
-    },
-    fees: {
-      minting: 50, // 0.5%
-      burning: 30, // 0.3%
-    },
-    security: {
-      maxDailyVolume: ethers.utils.parseEther('10000000'), // 10M
-      maxSingleTransaction: ethers.utils.parseEther('1000000'), // 1M
-    }
-  };
+  // Deploy contracts in order
+  const contracts = {};
 
-  // Deploy contracts
-  console.log('\n📦 Deploying contracts...');
-  
-  // 1. Deploy PriceOracle
-  console.log('Deploying PriceOracle...');
-  const PriceOracle = await ethers.getContractFactory('PriceOracle');
-  const priceOracle = await PriceOracle.deploy();
-  await priceOracle.deployed();
-  console.log('PriceOracle deployed to:', priceOracle.address);
+  try {
+    // 1. Deploy PriceOracle
+    console.log('\n1. Deploying PriceOracle...');
+    const PriceOracle = await ethers.getContractFactory('PriceOracle');
+    contracts.priceOracle = await PriceOracle.deploy();
+    await contracts.priceOracle.deployed();
+    console.log('PriceOracle deployed to:', contracts.priceOracle.address);
 
-  // 2. Deploy CollateralManager
-  console.log('Deploying CollateralManager...');
-  const CollateralManager = await ethers.getContractFactory('CollateralManager');
-  const collateralManager = await CollateralManager.deploy(
-    ethers.constants.AddressZero, // Will be updated
-    priceOracle.address
-  );
-  await collateralManager.deployed();
-  console.log('CollateralManager deployed to:', collateralManager.address);
-
-  // 3. Deploy Stablecoin
-  console.log('Deploying Stablecoin...');
-  const Stablecoin = await ethers.getContractFactory('Stablecoin');
-  const stablecoin = await Stablecoin.deploy(
-    config.stablecoin.name,
-    config.stablecoin.symbol,
-    collateralManager.address,
-    priceOracle.address,
-    deployer.address // Fee recipient
-  );
-  await stablecoin.deployed();
-  console.log('Stablecoin deployed to:', stablecoin.address);
-
-  // 4. Update CollateralManager with Stablecoin address
-  console.log('Updating CollateralManager...');
-  await collateralManager.updateStablecoin(stablecoin.address);
-
-  // 5. Deploy GovernanceToken
-  console.log('Deploying GovernanceToken...');
-  const GovernanceToken = await ethers.getContractFactory('GovernanceToken');
-  const governanceToken = await GovernanceToken.deploy(
-    'Stablecoin Governance Token',
-    'SGT',
-    deployer.address
-  );
-  await governanceToken.deployed();
-  console.log('GovernanceToken deployed to:', governanceToken.address);
-
-  // 6. Deploy TimelockController
-  console.log('Deploying TimelockController...');
-  const TimelockController = await ethers.getContractFactory('TimelockController');
-  const timelock = await TimelockController.deploy(
-    17280, // 3 days delay
-    [deployer.address], // proposers
-    [deployer.address], // executors
-    deployer.address // admin
-  );
-  await timelock.deployed();
-  console.log('TimelockController deployed to:', timelock.address);
-
-  // 7. Deploy Governance
-  console.log('Deploying Governance...');
-  const Governance = await ethers.getContractFactory('Governance');
-  const governance = await Governance.deploy(
-    governanceToken.address,
-    timelock.address,
-    stablecoin.address,
-    collateralManager.address,
-    priceOracle.address,
-    config.governance.votingDelay,
-    config.governance.votingPeriod,
-    config.governance.proposalThreshold,
-    config.governance.quorumNumerator
-  );
-  await governance.deployed();
-  console.log('Governance deployed to:', governance.address);
-
-  // 8. Deploy SecurityManager
-  console.log('Deploying SecurityManager...');
-  const SecurityManager = await ethers.getContractFactory('SecurityManager');
-  const securityManager = await SecurityManager.deploy();
-  await securityManager.deployed();
-  console.log('SecurityManager deployed to:', securityManager.address);
-
-  // 9. Deploy MetricsCollector
-  console.log('Deploying MetricsCollector...');
-  const MetricsCollector = await ethers.getContractFactory('MetricsCollector');
-  const metricsCollector = await MetricsCollector.deploy();
-  await metricsCollector.deployed();
-  console.log('MetricsCollector deployed to:', metricsCollector.address);
-
-  // Configure contracts
-  console.log('\n⚙️ Configuring contracts...');
-  
-  // Set up collateral tokens
-  const collateralTokens = [
-    {
-      address: '0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2', // WETH
-      symbol: 'ETH',
-      collateralFactor: 8000, // 80%
-      liquidationThreshold: 8500, // 85%
-      liquidationPenalty: 800, // 8%
-      priceFeed: '0x5f4eC3Df9cbd43714FE2740f5E3616155c5b8419' // ETH/USD
-    },
-    {
-      address: '0x2260FAC5E5542a773Aa44fBCfeDf7C193bc2C599', // WBTC
-      symbol: 'WBTC',
-      collateralFactor: 7500, // 75%
-      liquidationThreshold: 8000, // 80%
-      liquidationPenalty: 1000, // 10%
-      priceFeed: '0xF4030086522a5bEEa4988F8c5EeB7F7D1b0F4D4' // WBTC/USD
-    },
-    {
-      address: '0xA0b86a33E6441b8c4C8C0d4B0cF62Fd74DD9f56D', // USDC
-      symbol: 'USDC',
-      collateralFactor: 9000, // 90%
-      liquidationThreshold: 9500, // 95%
-      liquidationPenalty: 500, // 5%
-      priceFeed: '0x8fFfFfd4AfB6115b954Bd326cbe7B4BA576818f6' // USDC/USD
-    }
-  ];
-
-  for (const token of collateralTokens) {
-    console.log(`Adding ${token.symbol} as collateral...`);
-    await collateralManager.addCollateralToken(
-      token.address,
-      token.collateralFactor,
-      token.liquidationThreshold,
-      token.liquidationPenalty
+    // 2. Deploy CollateralManager
+    console.log('\n2. Deploying CollateralManager...');
+    const CollateralManager = await ethers.getContractFactory('CollateralManager');
+    contracts.collateralManager = await CollateralManager.deploy(
+      ethers.constants.AddressZero, // Will be updated after Stablecoin deployment
+      contracts.priceOracle.address
     );
+    await contracts.collateralManager.deployed();
+    console.log('CollateralManager deployed to:', contracts.collateralManager.address);
+
+    // 3. Deploy Stablecoin
+    console.log('\n3. Deploying Stablecoin...');
+    const Stablecoin = await ethers.getContractFactory('Stablecoin');
+    contracts.stablecoin = await Stablecoin.deploy(
+      'Stablecoin USD',
+      'USD',
+      contracts.collateralManager.address,
+      contracts.priceOracle.address,
+      deployer.address
+    );
+    await contracts.stablecoin.deployed();
+    console.log('Stablecoin deployed to:', contracts.stablecoin.address);
+
+    // 4. Update CollateralManager with Stablecoin address
+    console.log('\n4. Updating CollateralManager...');
+    await contracts.collateralManager.updateStablecoin(contracts.stablecoin.address);
+    console.log('CollateralManager updated with Stablecoin address');
+
+    // 5. Deploy GovernanceToken
+    console.log('\n5. Deploying GovernanceToken...');
+    const GovernanceToken = await ethers.getContractFactory('GovernanceToken');
+    contracts.governanceToken = await GovernanceToken.deploy(
+      'Stablecoin Governance Token',
+      'SGT',
+      deployer.address
+    );
+    await contracts.governanceToken.deployed();
+    console.log('GovernanceToken deployed to:', contracts.governanceToken.address);
+
+    // 6. Deploy Governance
+    console.log('\n6. Deploying Governance...');
+    const Governance = await ethers.getContractFactory('Governance');
+    contracts.governance = await Governance.deploy(
+      contracts.governanceToken.address,
+      1, // Voting delay
+      1, // Voting period
+      1, // Proposal threshold
+      5000 // Quorum (50%)
+    );
+    await contracts.governance.deployed();
+    console.log('Governance deployed to:', contracts.governance.address);
+
+    // 7. Deploy SecurityManager
+    console.log('\n7. Deploying SecurityManager...');
+    const SecurityManager = await ethers.getContractFactory('SecurityManager');
+    contracts.securityManager = await SecurityManager.deploy();
+    await contracts.securityManager.deployed();
+    console.log('SecurityManager deployed to:', contracts.securityManager.address);
+
+    // 8. Deploy MetricsCollector
+    console.log('\n8. Deploying MetricsCollector...');
+    const MetricsCollector = await ethers.getContractFactory('MetricsCollector');
+    contracts.metricsCollector = await MetricsCollector.deploy();
+    await contracts.metricsCollector.deployed();
+    console.log('MetricsCollector deployed to:', contracts.metricsCollector.address);
+
+    // 9. Configure MetricsCollector
+    console.log('\n9. Configuring MetricsCollector...');
+    await contracts.metricsCollector.setProtocolAddresses(
+      contracts.stablecoin.address,
+      contracts.collateralManager.address,
+      contracts.priceOracle.address
+    );
+    console.log('MetricsCollector configured');
+
+    // 10. Add initial collateral tokens
+    console.log('\n10. Adding initial collateral tokens...');
     
-    await priceOracle.addToken(token.address, token.priceFeed, 3600); // 1 hour staleness
+    // Add USDC as collateral
+    const USDC_ADDRESS = '0xA0b86a33E6441b8C4C8C0C4C8C0C4C8C0C4C8C0C4'; // Replace with actual USDC address
+    await contracts.collateralManager.addCollateralToken(
+      USDC_ADDRESS,
+      8500, // 85% collateral factor
+      9000, // 90% liquidation threshold
+      500   // 5% liquidation penalty
+    );
+    console.log('USDC added as collateral token');
+
+    // Add WETH as collateral
+    const WETH_ADDRESS = '0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2'; // Replace with actual WETH address
+    await contracts.collateralManager.addCollateralToken(
+      WETH_ADDRESS,
+      8000, // 80% collateral factor
+      8500, // 85% liquidation threshold
+      800   // 8% liquidation penalty
+    );
+    console.log('WETH added as collateral token');
+
+    // 11. Set up price feeds
+    console.log('\n11. Setting up price feeds...');
+    
+    // USDC price feed (should be $1)
+    await contracts.priceOracle.addToken(USDC_ADDRESS, ethers.utils.parseEther('1'));
+    console.log('USDC price feed set');
+
+    // WETH price feed (example: $2000)
+    await contracts.priceOracle.addToken(WETH_ADDRESS, ethers.utils.parseEther('2000'));
+    console.log('WETH price feed set');
+
+    // 12. Configure security parameters
+    console.log('\n12. Configuring security parameters...');
+    
+    // Set volume limits
+    await contracts.securityManager.updateVolumeLimits(
+      ethers.utils.parseEther('1000000'), // Max daily volume: $1M
+      ethers.utils.parseEther('100000')   // Max single transaction: $100K
+    );
+    console.log('Volume limits set');
+
+    // Set fee parameters
+    await contracts.stablecoin.updateFeeParameters(
+      50,  // 0.5% minting fee
+      30,  // 0.3% burning fee
+      deployer.address // Fee recipient
+    );
+    console.log('Fee parameters set');
+
+    // 13. Transfer ownership to governance
+    console.log('\n13. Transferring ownership to governance...');
+    
+    await contracts.stablecoin.transferOwnership(contracts.governance.address);
+    await contracts.collateralManager.transferOwnership(contracts.governance.address);
+    await contracts.priceOracle.transferOwnership(contracts.governance.address);
+    await contracts.securityManager.transferOwnership(contracts.governance.address);
+    await contracts.metricsCollector.transferOwnership(contracts.governance.address);
+    console.log('Ownership transferred to governance');
+
+    // 14. Save deployment information
+    console.log('\n14. Saving deployment information...');
+    
+    const deploymentInfo = {
+      network: 'mainnet',
+      timestamp: new Date().toISOString(),
+      deployer: deployer.address,
+      contracts: {
+        priceOracle: contracts.priceOracle.address,
+        collateralManager: contracts.collateralManager.address,
+        stablecoin: contracts.stablecoin.address,
+        governanceToken: contracts.governanceToken.address,
+        governance: contracts.governance.address,
+        securityManager: contracts.securityManager.address,
+        metricsCollector: contracts.metricsCollector.address
+      },
+      collateralTokens: {
+        USDC: USDC_ADDRESS,
+        WETH: WETH_ADDRESS
+      },
+      parameters: {
+        usdcCollateralFactor: 8500,
+        usdcLiquidationThreshold: 9000,
+        usdcLiquidationPenalty: 500,
+        wethCollateralFactor: 8000,
+        wethLiquidationThreshold: 8500,
+        wethLiquidationPenalty: 800,
+        maxDailyVolume: ethers.utils.parseEther('1000000').toString(),
+        maxSingleTransaction: ethers.utils.parseEther('100000').toString(),
+        mintingFee: 50,
+        burningFee: 30
+      }
+    };
+
+    const deploymentPath = path.join(__dirname, '..', 'deployments', 'production.json');
+    fs.mkdirSync(path.dirname(deploymentPath), { recursive: true });
+    fs.writeFileSync(deploymentPath, JSON.stringify(deploymentInfo, null, 2));
+    console.log('Deployment information saved to:', deploymentPath);
+
+    // 15. Verify contracts (if on mainnet)
+    if (process.env.NETWORK === 'mainnet') {
+      console.log('\n15. Verifying contracts...');
+      
+      try {
+        await hre.run('verify:verify', {
+          address: contracts.priceOracle.address,
+          constructorArguments: []
+        });
+        console.log('PriceOracle verified');
+      } catch (error) {
+        console.log('PriceOracle verification failed:', error.message);
+      }
+
+      try {
+        await hre.run('verify:verify', {
+          address: contracts.collateralManager.address,
+          constructorArguments: [
+            ethers.constants.AddressZero,
+            contracts.priceOracle.address
+          ]
+        });
+        console.log('CollateralManager verified');
+      } catch (error) {
+        console.log('CollateralManager verification failed:', error.message);
+      }
+
+      try {
+        await hre.run('verify:verify', {
+          address: contracts.stablecoin.address,
+          constructorArguments: [
+            'Stablecoin USD',
+            'USD',
+            contracts.collateralManager.address,
+            contracts.priceOracle.address,
+            deployer.address
+          ]
+        });
+        console.log('Stablecoin verified');
+      } catch (error) {
+        console.log('Stablecoin verification failed:', error.message);
+      }
+    }
+
+    console.log('\n✅ Production deployment completed successfully!');
+    console.log('\nContract addresses:');
+    console.log('PriceOracle:', contracts.priceOracle.address);
+    console.log('CollateralManager:', contracts.collateralManager.address);
+    console.log('Stablecoin:', contracts.stablecoin.address);
+    console.log('GovernanceToken:', contracts.governanceToken.address);
+    console.log('Governance:', contracts.governance.address);
+    console.log('SecurityManager:', contracts.securityManager.address);
+    console.log('MetricsCollector:', contracts.metricsCollector.address);
+
+  } catch (error) {
+    console.error('❌ Deployment failed:', error);
+    process.exit(1);
   }
-
-  // Configure security parameters
-  console.log('Configuring security parameters...');
-  await securityManager.updateVolumeLimits(
-    config.security.maxDailyVolume,
-    config.security.maxSingleTransaction
-  );
-
-  // Set up governance permissions
-  console.log('Setting up governance permissions...');
-  await timelock.grantRole(await timelock.PROPOSER_ROLE(), governance.address);
-  await timelock.grantRole(await timelock.EXECUTOR_ROLE(), governance.address);
-  await timelock.revokeRole(await timelock.TIMELOCK_ADMIN_ROLE(), deployer.address);
-
-  // Transfer ownership to governance
-  console.log('Transferring ownership to governance...');
-  await stablecoin.transferOwnership(timelock.address);
-  await collateralManager.transferOwnership(timelock.address);
-  await priceOracle.transferOwnership(timelock.address);
-  await securityManager.transferOwnership(timelock.address);
-  await metricsCollector.transferOwnership(timelock.address);
-
-  // Save deployment info
-  const deploymentInfo = {
-    network: 'mainnet',
-    chainId: 1,
-    timestamp: new Date().toISOString(),
-    deployer: deployer.address,
-    contracts: {
-      stablecoin: stablecoin.address,
-      collateralManager: collateralManager.address,
-      priceOracle: priceOracle.address,
-      governanceToken: governanceToken.address,
-      governance: governance.address,
-      timelock: timelock.address,
-      securityManager: securityManager.address,
-      metricsCollector: metricsCollector.address
-    },
-    configuration: config,
-    collateralTokens: collateralTokens
-  };
-
-  // Create deployments directory if it doesn't exist
-  const deploymentsDir = path.join(__dirname, '..', 'deployments');
-  if (!fs.existsSync(deploymentsDir)) {
-    fs.mkdirSync(deploymentsDir, { recursive: true });
-  }
-
-  // Save deployment info
-  const filename = `mainnet-${Date.now()}.json`;
-  const filepath = path.join(deploymentsDir, filename);
-  fs.writeFileSync(filepath, JSON.stringify(deploymentInfo, null, 2));
-
-  console.log('\n✅ Production deployment completed successfully!');
-  console.log('\n📋 Contract Addresses:');
-  console.log('====================');
-  console.log('Stablecoin:', stablecoin.address);
-  console.log('CollateralManager:', collateralManager.address);
-  console.log('PriceOracle:', priceOracle.address);
-  console.log('GovernanceToken:', governanceToken.address);
-  console.log('Governance:', governance.address);
-  console.log('TimelockController:', timelock.address);
-  console.log('SecurityManager:', securityManager.address);
-  console.log('MetricsCollector:', metricsCollector.address);
-  
-  console.log('\n🔧 Next Steps:');
-  console.log('1. Verify contracts on Etherscan');
-  console.log('2. Update frontend configuration');
-  console.log('3. Deploy monitoring infrastructure');
-  console.log('4. Conduct final security audit');
-  console.log('5. Announce to community');
-  
-  console.log(`\n💾 Deployment info saved to: ${filepath}`);
 }
 
 main()
   .then(() => process.exit(0))
   .catch((error) => {
-    console.error('❌ Production deployment failed:', error);
+    console.error(error);
     process.exit(1);
   });
