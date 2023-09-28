@@ -1,306 +1,238 @@
-const { execSync } = require('child_process');
-const http = require('http');
-const https = require('https');
+const { ethers } = require('hardhat');
+const fs = require('fs');
+const path = require('path');
 
-/**
- * Health Check Script
- * Comprehensive health monitoring for all services
- */
-
-const services = [
-  {
-    name: 'Frontend',
-    url: 'http://localhost:3000',
-    timeout: 5000,
-    expectedStatus: 200
-  },
-  {
-    name: 'Backend API',
-    url: 'http://localhost:3001/api/health',
-    timeout: 5000,
-    expectedStatus: 200
-  },
-  {
-    name: 'Hardhat Node',
-    url: 'http://localhost:8545',
-    timeout: 5000,
-    expectedStatus: 200
+class HealthChecker {
+  constructor() {
+    this.contracts = {};
+    this.healthStatus = {};
   }
-];
 
-const healthChecks = {
-  system: [],
-  services: [],
-  blockchain: [],
-  database: [],
-  overall: 'healthy'
-};
+  async initialize() {
+    console.log('🏥 Initializing Health Checker...');
 
-async function checkService(service) {
-  return new Promise((resolve) => {
-    const startTime = Date.now();
-    const client = service.url.startsWith('https') ? https : http;
+    // Load deployment information
+    const deploymentPath = path.join(__dirname, '..', 'deployments', 'production.json');
     
-    const req = client.get(service.url, { timeout: service.timeout }, (res) => {
-      const endTime = Date.now();
-      const responseTime = endTime - startTime;
-      
-      resolve({
-        name: service.name,
-        status: res.statusCode === service.expectedStatus ? 'healthy' : 'unhealthy',
-        responseTime,
-        statusCode: res.statusCode,
-        timestamp: new Date().toISOString()
-      });
-    });
+    if (!fs.existsSync(deploymentPath)) {
+      throw new Error('Deployment file not found. Please run deployment first.');
+    }
 
-    req.on('error', (error) => {
-      const endTime = Date.now();
-      const responseTime = endTime - startTime;
-      
-      resolve({
-        name: service.name,
-        status: 'unhealthy',
-        responseTime,
-        error: error.message,
-        timestamp: new Date().toISOString()
-      });
-    });
+    const deploymentInfo = JSON.parse(fs.readFileSync(deploymentPath, 'utf8'));
+    const contractAddresses = deploymentInfo.contracts;
 
-    req.on('timeout', () => {
-      req.destroy();
-      resolve({
-        name: service.name,
-        status: 'unhealthy',
-        responseTime: service.timeout,
-        error: 'Timeout',
-        timestamp: new Date().toISOString()
-      });
-    });
-  });
-}
+    // Initialize contract instances
+    this.contracts.stablecoin = await ethers.getContractAt('Stablecoin', contractAddresses.stablecoin);
+    this.contracts.collateralManager = await ethers.getContractAt('CollateralManager', contractAddresses.collateralManager);
+    this.contracts.priceOracle = await ethers.getContractAt('PriceOracle', contractAddresses.priceOracle);
+    this.contracts.governanceToken = await ethers.getContractAt('GovernanceToken', contractAddresses.governanceToken);
+    this.contracts.governance = await ethers.getContractAt('Governance', contractAddresses.governance);
+    this.contracts.securityManager = await ethers.getContractAt('SecurityManager', contractAddresses.securityManager);
+    this.contracts.metricsCollector = await ethers.getContractAt('MetricsCollector', contractAddresses.metricsCollector);
 
-async function checkSystemHealth() {
-  console.log('🔍 Checking system health...\n');
+    console.log('✅ Health Checker initialized successfully');
+  }
 
-  try {
-    // Check Node.js version
-    const nodeVersion = execSync('node --version', { encoding: 'utf8' }).trim();
-    healthChecks.system.push({
-      name: 'Node.js',
-      status: 'healthy',
-      version: nodeVersion,
-      timestamp: new Date().toISOString()
-    });
+  async performHealthCheck() {
+    console.log('🔍 Performing health check...');
 
-    // Check npm version
-    const npmVersion = execSync('npm --version', { encoding: 'utf8' }).trim();
-    healthChecks.system.push({
-      name: 'npm',
-      status: 'healthy',
-      version: npmVersion,
-      timestamp: new Date().toISOString()
-    });
-
-    // Check available memory
-    const memUsage = process.memoryUsage();
-    const memUsageMB = {
-      rss: Math.round(memUsage.rss / 1024 / 1024),
-      heapTotal: Math.round(memUsage.heapTotal / 1024 / 1024),
-      heapUsed: Math.round(memUsage.heapUsed / 1024 / 1024),
-      external: Math.round(memUsage.external / 1024 / 1024)
+    const healthStatus = {
+      timestamp: new Date().toISOString(),
+      overall: 'healthy',
+      contracts: {},
+      issues: []
     };
 
-    healthChecks.system.push({
-      name: 'Memory Usage',
-      status: memUsageMB.heapUsed < 1000 ? 'healthy' : 'warning',
-      usage: memUsageMB,
-      timestamp: new Date().toISOString()
-    });
-
-    // Check disk space
     try {
-      const diskUsage = execSync('df -h /', { encoding: 'utf8' });
-      healthChecks.system.push({
-        name: 'Disk Space',
-        status: 'healthy',
-        usage: diskUsage.split('\n')[1],
-        timestamp: new Date().toISOString()
-      });
+      // Check each contract
+      await this.checkContract('Stablecoin', this.contracts.stablecoin, healthStatus);
+      await this.checkContract('CollateralManager', this.contracts.collateralManager, healthStatus);
+      await this.checkContract('PriceOracle', this.contracts.priceOracle, healthStatus);
+      await this.checkContract('GovernanceToken', this.contracts.governanceToken, healthStatus);
+      await this.checkContract('Governance', this.contracts.governance, healthStatus);
+      await this.checkContract('SecurityManager', this.contracts.securityManager, healthStatus);
+      await this.checkContract('MetricsCollector', this.contracts.metricsCollector, healthStatus);
+
+      // Determine overall health
+      this.determineOverallHealth(healthStatus);
+
+      this.healthStatus = healthStatus;
+      console.log('✅ Health check completed');
+
     } catch (error) {
-      healthChecks.system.push({
-        name: 'Disk Space',
-        status: 'unknown',
-        error: 'Unable to check disk space',
-        timestamp: new Date().toISOString()
-      });
+      console.error('❌ Health check failed:', error.message);
+      throw error;
     }
-
-    console.log('✅ System health checks completed');
-
-  } catch (error) {
-    console.error('❌ System health check failed:', error.message);
-    healthChecks.overall = 'unhealthy';
   }
-}
 
-async function checkServices() {
-  console.log('🔍 Checking services...\n');
+  async checkContract(contractName, contract, healthStatus) {
+    console.log(`🔍 Checking ${contractName}...`);
 
-  for (const service of services) {
-    console.log(`Checking ${service.name}...`);
-    const result = await checkService(service);
-    healthChecks.services.push(result);
+    const contractHealth = {
+      name: contractName,
+      address: contract.address,
+      status: 'healthy',
+      issues: []
+    };
+
+    try {
+      // Check if contract is paused
+      const isPaused = await contract.paused();
+      if (isPaused) {
+        contractHealth.status = 'paused';
+        contractHealth.issues.push('Contract is paused');
+      }
+
+      // Check if contract has owner
+      try {
+        const owner = await contract.owner();
+        if (owner === ethers.constants.AddressZero) {
+          contractHealth.status = 'unhealthy';
+          contractHealth.issues.push('No owner set');
+        }
+      } catch (error) {
+        // Contract might not have owner function
+      }
+
+      // Check if contract is in emergency mode
+      try {
+        const emergencyMode = await contract.emergencyMode();
+        if (emergencyMode) {
+          contractHealth.status = 'emergency';
+          contractHealth.issues.push('Emergency mode active');
+        }
+      } catch (error) {
+        // Contract might not have emergency mode function
+      }
+
+      healthStatus.contracts[contractName] = contractHealth;
+      console.log(`✅ ${contractName} health check completed`);
+
+    } catch (error) {
+      console.error(`❌ ${contractName} health check failed:`, error.message);
+      contractHealth.status = 'error';
+      contractHealth.issues.push(`Health check failed: ${error.message}`);
+      healthStatus.contracts[contractName] = contractHealth;
+    }
+  }
+
+  determineOverallHealth(healthStatus) {
+    const contractStatuses = Object.values(healthStatus.contracts).map(c => c.status);
     
-    if (result.status === 'healthy') {
-      console.log(`✅ ${service.name}: ${result.responseTime}ms`);
+    if (contractStatuses.includes('emergency')) {
+      healthStatus.overall = 'emergency';
+    } else if (contractStatuses.includes('unhealthy')) {
+      healthStatus.overall = 'unhealthy';
+    } else if (contractStatuses.includes('paused')) {
+      healthStatus.overall = 'degraded';
+    } else if (contractStatuses.includes('error')) {
+      healthStatus.overall = 'error';
     } else {
-      console.log(`❌ ${service.name}: ${result.error || 'Unhealthy'}`);
-      healthChecks.overall = 'unhealthy';
+      healthStatus.overall = 'healthy';
+    }
+  }
+
+  async generateHealthReport() {
+    console.log('📊 Generating health report...');
+
+    const report = {
+      timestamp: new Date().toISOString(),
+      healthStatus: this.healthStatus,
+      summary: this.generateHealthSummary()
+    };
+
+    // Save report to file
+    const reportPath = path.join(__dirname, '..', 'health', 'health_report.json');
+    fs.mkdirSync(path.dirname(reportPath), { recursive: true });
+    fs.writeFileSync(reportPath, JSON.stringify(report, null, 2));
+
+    console.log('✅ Health report generated:', reportPath);
+    return report;
+  }
+
+  generateHealthSummary() {
+    const summary = {
+      overallStatus: this.healthStatus.overall || 'unknown',
+      totalContracts: Object.keys(this.healthStatus.contracts || {}).length,
+      healthyContracts: 0,
+      unhealthyContracts: 0,
+      pausedContracts: 0,
+      emergencyContracts: 0,
+      errorContracts: 0
+    };
+
+    // Count contracts by status
+    Object.values(this.healthStatus.contracts || {}).forEach(contract => {
+      switch (contract.status) {
+        case 'healthy':
+          summary.healthyContracts++;
+          break;
+        case 'unhealthy':
+          summary.unhealthyContracts++;
+          break;
+        case 'paused':
+          summary.pausedContracts++;
+          break;
+        case 'emergency':
+          summary.emergencyContracts++;
+          break;
+        case 'error':
+          summary.errorContracts++;
+          break;
+      }
+    });
+
+    return summary;
+  }
+
+  async runHealthCheck() {
+    console.log('🚀 Running health check...');
+
+    try {
+      await this.performHealthCheck();
+      
+      const report = await this.generateHealthReport();
+      
+      console.log('✅ Health check completed successfully');
+      return report;
+
+    } catch (error) {
+      console.error('❌ Health check failed:', error.message);
+      throw error;
     }
   }
 }
 
-async function checkBlockchain() {
-  console.log('🔍 Checking blockchain connection...\n');
-
-  try {
-    // Check if Hardhat is running
-    const hardhatCheck = await checkService({
-      name: 'Hardhat Node',
-      url: 'http://localhost:8545',
-      timeout: 5000,
-      expectedStatus: 200
-    });
-
-    healthChecks.blockchain.push(hardhatCheck);
-
-    if (hardhatCheck.status === 'healthy') {
-      console.log('✅ Blockchain connection healthy');
-    } else {
-      console.log('❌ Blockchain connection failed');
-      healthChecks.overall = 'unhealthy';
-    }
-
-  } catch (error) {
-    console.error('❌ Blockchain check failed:', error.message);
-    healthChecks.blockchain.push({
-      name: 'Blockchain',
-      status: 'unhealthy',
-      error: error.message,
-      timestamp: new Date().toISOString()
-    });
-    healthChecks.overall = 'unhealthy';
-  }
-}
-
-async function checkDatabase() {
-  console.log('🔍 Checking database connections...\n');
-
-  // Check MongoDB (if running)
-  try {
-    const mongoCheck = await checkService({
-      name: 'MongoDB',
-      url: 'http://localhost:27017',
-      timeout: 3000,
-      expectedStatus: 200
-    });
-    healthChecks.database.push(mongoCheck);
-  } catch (error) {
-    healthChecks.database.push({
-      name: 'MongoDB',
-      status: 'unknown',
-      error: 'Not running or not accessible',
-      timestamp: new Date().toISOString()
-    });
-  }
-
-  // Check Redis (if running)
-  try {
-    const redisCheck = await checkService({
-      name: 'Redis',
-      url: 'http://localhost:6379',
-      timeout: 3000,
-      expectedStatus: 200
-    });
-    healthChecks.database.push(redisCheck);
-  } catch (error) {
-    healthChecks.database.push({
-      name: 'Redis',
-      status: 'unknown',
-      error: 'Not running or not accessible',
-      timestamp: new Date().toISOString()
-    });
-  }
-
-  console.log('✅ Database checks completed');
-}
-
-async function generateReport() {
-  console.log('\n📊 Health Check Report');
-  console.log('=====================');
-
-  // System health
-  console.log('\n🖥️ System Health:');
-  healthChecks.system.forEach(check => {
-    const status = check.status === 'healthy' ? '✅' : '⚠️';
-    console.log(`${status} ${check.name}: ${check.version || check.usage || 'OK'}`);
-  });
-
-  // Services health
-  console.log('\n🌐 Services Health:');
-  healthChecks.services.forEach(check => {
-    const status = check.status === 'healthy' ? '✅' : '❌';
-    const responseTime = check.responseTime ? ` (${check.responseTime}ms)` : '';
-    console.log(`${status} ${check.name}: ${check.status}${responseTime}`);
-  });
-
-  // Blockchain health
-  console.log('\n⛓️ Blockchain Health:');
-  healthChecks.blockchain.forEach(check => {
-    const status = check.status === 'healthy' ? '✅' : '❌';
-    console.log(`${status} ${check.name}: ${check.status}`);
-  });
-
-  // Database health
-  console.log('\n🗄️ Database Health:');
-  healthChecks.database.forEach(check => {
-    const status = check.status === 'healthy' ? '✅' : check.status === 'unknown' ? '⚠️' : '❌';
-    console.log(`${status} ${check.name}: ${check.status}`);
-  });
-
-  // Overall status
-  console.log(`\n🎯 Overall Status: ${healthChecks.overall === 'healthy' ? '✅ Healthy' : '❌ Unhealthy'}`);
-
-  // Save report
-  const reportPath = 'health-report.json';
-  require('fs').writeFileSync(reportPath, JSON.stringify(healthChecks, null, 2));
-  console.log(`\n💾 Health report saved to: ${reportPath}`);
-
-  return healthChecks.overall === 'healthy';
-}
-
+// CLI interface
 async function main() {
-  console.log('🏥 Starting comprehensive health check...\n');
+  const checker = new HealthChecker();
 
-  await checkSystemHealth();
-  await checkServices();
-  await checkBlockchain();
-  await checkDatabase();
+  try {
+    await checker.initialize();
 
-  const isHealthy = await generateReport();
+    const command = process.argv[2];
 
-  if (isHealthy) {
-    console.log('\n🎉 All systems are healthy!');
-    process.exit(0);
-  } else {
-    console.log('\n⚠️ Some systems are unhealthy. Please check the report above.');
+    switch (command) {
+      case 'check':
+        await checker.runHealthCheck();
+        break;
+      case 'report':
+        const report = await checker.generateHealthReport();
+        console.log('📊 Health Report:', JSON.stringify(report.summary, null, 2));
+        break;
+      default:
+        console.log('Usage: node health-check.js [check|report]');
+        break;
+    }
+
+  } catch (error) {
+    console.error('❌ Health check error:', error.message);
     process.exit(1);
   }
 }
 
-// Run health check
-main().catch(error => {
-  console.error('❌ Health check failed:', error);
-  process.exit(1);
-});
+if (require.main === module) {
+  main();
+}
+
+module.exports = HealthChecker;
