@@ -87,8 +87,15 @@ async function main() {
     await contracts.metricsCollector.deployed();
     console.log('MetricsCollector deployed to:', contracts.metricsCollector.address);
 
-    // 9. Configure MetricsCollector
-    console.log('\n9. Configuring MetricsCollector...');
+    // 9. Deploy ProtocolMonitor
+    console.log('\n9. Deploying ProtocolMonitor...');
+    const ProtocolMonitor = await ethers.getContractFactory('ProtocolMonitor');
+    contracts.protocolMonitor = await ProtocolMonitor.deploy();
+    await contracts.protocolMonitor.deployed();
+    console.log('ProtocolMonitor deployed to:', contracts.protocolMonitor.address);
+
+    // 10. Configure MetricsCollector
+    console.log('\n10. Configuring MetricsCollector...');
     await contracts.metricsCollector.setProtocolAddresses(
       contracts.stablecoin.address,
       contracts.collateralManager.address,
@@ -96,8 +103,18 @@ async function main() {
     );
     console.log('MetricsCollector configured');
 
-    // 10. Add initial collateral tokens
-    console.log('\n10. Adding initial collateral tokens...');
+    // 11. Configure ProtocolMonitor
+    console.log('\n11. Configuring ProtocolMonitor...');
+    await contracts.protocolMonitor.setProtocolAddresses(
+      contracts.stablecoin.address,
+      contracts.collateralManager.address,
+      contracts.priceOracle.address,
+      contracts.securityManager.address
+    );
+    console.log('ProtocolMonitor configured');
+
+    // 12. Add initial collateral tokens
+    console.log('\n12. Adding initial collateral tokens...');
     
     // Add USDC as collateral
     const USDC_ADDRESS = '0xA0b86a33E6441b8C4C8C0C4C8C0C4C8C0C4C8C0C4'; // Replace with actual USDC address
@@ -119,8 +136,8 @@ async function main() {
     );
     console.log('WETH added as collateral token');
 
-    // 11. Set up price feeds
-    console.log('\n11. Setting up price feeds...');
+    // 13. Set up price feeds
+    console.log('\n13. Setting up price feeds...');
     
     // USDC price feed (should be $1)
     await contracts.priceOracle.addToken(USDC_ADDRESS, ethers.utils.parseEther('1'));
@@ -130,8 +147,8 @@ async function main() {
     await contracts.priceOracle.addToken(WETH_ADDRESS, ethers.utils.parseEther('2000'));
     console.log('WETH price feed set');
 
-    // 12. Configure security parameters
-    console.log('\n12. Configuring security parameters...');
+    // 14. Configure security parameters
+    console.log('\n14. Configuring security parameters...');
     
     // Set volume limits
     await contracts.securityManager.updateVolumeLimits(
@@ -148,18 +165,19 @@ async function main() {
     );
     console.log('Fee parameters set');
 
-    // 13. Transfer ownership to governance
-    console.log('\n13. Transferring ownership to governance...');
+    // 15. Transfer ownership to governance
+    console.log('\n15. Transferring ownership to governance...');
     
     await contracts.stablecoin.transferOwnership(contracts.governance.address);
     await contracts.collateralManager.transferOwnership(contracts.governance.address);
     await contracts.priceOracle.transferOwnership(contracts.governance.address);
     await contracts.securityManager.transferOwnership(contracts.governance.address);
     await contracts.metricsCollector.transferOwnership(contracts.governance.address);
+    await contracts.protocolMonitor.transferOwnership(contracts.governance.address);
     console.log('Ownership transferred to governance');
 
-    // 14. Save deployment information
-    console.log('\n14. Saving deployment information...');
+    // 16. Save deployment information
+    console.log('\n16. Saving deployment information...');
     
     const deploymentInfo = {
       network: 'mainnet',
@@ -172,7 +190,8 @@ async function main() {
         governanceToken: contracts.governanceToken.address,
         governance: contracts.governance.address,
         securityManager: contracts.securityManager.address,
-        metricsCollector: contracts.metricsCollector.address
+        metricsCollector: contracts.metricsCollector.address,
+        protocolMonitor: contracts.protocolMonitor.address
       },
       collateralTokens: {
         USDC: USDC_ADDRESS,
@@ -197,9 +216,9 @@ async function main() {
     fs.writeFileSync(deploymentPath, JSON.stringify(deploymentInfo, null, 2));
     console.log('Deployment information saved to:', deploymentPath);
 
-    // 15. Verify contracts (if on mainnet)
+    // 17. Verify contracts (if on mainnet)
     if (process.env.NETWORK === 'mainnet') {
-      console.log('\n15. Verifying contracts...');
+      console.log('\n17. Verifying contracts...');
       
       try {
         await hre.run('verify:verify', {
@@ -250,6 +269,7 @@ async function main() {
     console.log('Governance:', contracts.governance.address);
     console.log('SecurityManager:', contracts.securityManager.address);
     console.log('MetricsCollector:', contracts.metricsCollector.address);
+    console.log('ProtocolMonitor:', contracts.protocolMonitor.address);
 
   } catch (error) {
     console.error('❌ Deployment failed:', error);
