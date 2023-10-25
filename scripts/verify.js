@@ -139,6 +139,20 @@ async function main() {
       console.log('❌ MetricsCollector verification failed:', error.message);
     }
 
+    // Verify ProtocolMonitor
+    console.log('\n8. Verifying ProtocolMonitor...');
+    try {
+      await hre.run('verify:verify', {
+        address: contracts.protocolMonitor,
+        constructorArguments: []
+      });
+      verificationResults.protocolMonitor = 'success';
+      console.log('✅ ProtocolMonitor verified successfully');
+    } catch (error) {
+      verificationResults.protocolMonitor = 'failed';
+      console.log('❌ ProtocolMonitor verification failed:', error.message);
+    }
+
     // Save verification results
     const verificationPath = path.join(__dirname, '..', 'deployments', 'verification.json');
     const verificationData = {
@@ -282,6 +296,16 @@ async function validateContractConfiguration(contracts) {
       stablecoin: protocolStablecoin,
       collateralManager: protocolCollateralManager,
       isValid: protocolStablecoin === contracts.stablecoin && protocolCollateralManager === contracts.collateralManager
+    };
+
+    // Validate ProtocolMonitor
+    const protocolMonitor = await ethers.getContractAt('ProtocolMonitor', contracts.protocolMonitor);
+    const monitorStablecoin = await protocolMonitor.stablecoin();
+    const monitorCollateralManager = await protocolMonitor.collateralManager();
+    validationResults.protocolMonitor = {
+      stablecoin: monitorStablecoin,
+      collateralManager: monitorCollateralManager,
+      isValid: monitorStablecoin === contracts.stablecoin && monitorCollateralManager === contracts.collateralManager
     };
 
     console.log('✅ Contract configuration validation completed');
