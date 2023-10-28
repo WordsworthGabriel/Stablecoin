@@ -38,6 +38,7 @@ class ProtocolMonitor {
     this.contracts.priceOracle = await ethers.getContractAt('PriceOracle', contractAddresses.priceOracle);
     this.contracts.securityManager = await ethers.getContractAt('SecurityManager', contractAddresses.securityManager);
     this.contracts.metricsCollector = await ethers.getContractAt('MetricsCollector', contractAddresses.metricsCollector);
+    this.contracts.protocolMonitor = await ethers.getContractAt('ProtocolMonitor', contractAddresses.protocolMonitor);
 
     console.log('✅ Protocol Monitor initialized successfully');
   }
@@ -130,6 +131,13 @@ class ProtocolMonitor {
         status: metricsCollectorPaused ? 'paused' : 'healthy'
       };
 
+      // Check ProtocolMonitor
+      const protocolMonitorPaused = await this.contracts.protocolMonitor.paused();
+      healthStatus.contracts.protocolMonitor = {
+        paused: protocolMonitorPaused,
+        status: protocolMonitorPaused ? 'paused' : 'healthy'
+      };
+
       // Determine overall health
       const contractStatuses = Object.values(healthStatus.contracts).map(c => c.status);
       if (contractStatuses.includes('emergency')) {
@@ -171,6 +179,10 @@ class ProtocolMonitor {
       // Get price metrics
       const priceMetrics = await this.getPriceMetrics();
       this.metrics.priceMetrics = priceMetrics;
+
+      // Get performance metrics
+      const performanceMetrics = await this.getPerformanceMetrics();
+      this.metrics.performanceMetrics = performanceMetrics;
 
       console.log('✅ Metrics collected successfully');
 
@@ -241,6 +253,31 @@ class ProtocolMonitor {
     return metrics;
   }
 
+  async getPerformanceMetrics() {
+    const metrics = {
+      timestamp: new Date().toISOString(),
+      totalTransactions: '0',
+      averageGasUsed: '0',
+      totalGasUsed: '0',
+      lastUpdate: '0'
+    };
+
+    try {
+      // Get performance metrics from ProtocolMonitor
+      const performance = await this.contracts.protocolMonitor.getPerformanceMetrics();
+      
+      metrics.totalTransactions = performance.totalTransactions.toString();
+      metrics.averageGasUsed = performance.averageGasUsed.toString();
+      metrics.totalGasUsed = performance.totalGasUsed.toString();
+      metrics.lastUpdate = performance.lastUpdate.toString();
+
+    } catch (error) {
+      console.error('❌ Performance metrics collection failed:', error.message);
+    }
+
+    return metrics;
+  }
+
   async checkAlerts() {
     console.log('🚨 Checking alerts...');
 
@@ -282,6 +319,15 @@ class ProtocolMonitor {
         this.addAlert('CRITICAL', 'Emergency mode activated', 'Protocol is in emergency mode');
       }
 
+      // Check performance metrics
+      if (this.metrics.performanceMetrics) {
+        const avgGasUsed = parseInt(this.metrics.performanceMetrics.averageGasUsed);
+        if (avgGasUsed > 500000) { // 500k gas threshold
+          this.addAlert('WARNING', 'High gas usage', 
+            `Average gas used: ${avgGasUsed} (threshold: 500000)`);
+        }
+      }
+
       console.log(`✅ Alert check completed - ${this.alerts.length} alerts generated`);
 
     } catch (error) {
@@ -308,6 +354,7 @@ class ProtocolMonitor {
       protocolSummary: this.metrics.protocolSummary,
       collateralMetrics: this.metrics.collateralMetrics,
       priceMetrics: this.metrics.priceMetrics,
+      performanceMetrics: this.metrics.performanceMetrics,
       alerts: this.alerts.slice(-10) // Last 10 alerts
     };
 
