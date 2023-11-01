@@ -36,6 +36,7 @@ class ProtocolBackup {
     this.contracts.governance = await ethers.getContractAt('Governance', contractAddresses.governance);
     this.contracts.securityManager = await ethers.getContractAt('SecurityManager', contractAddresses.securityManager);
     this.contracts.metricsCollector = await ethers.getContractAt('MetricsCollector', contractAddresses.metricsCollector);
+    this.contracts.protocolMonitor = await ethers.getContractAt('ProtocolMonitor', contractAddresses.protocolMonitor);
 
     console.log('✅ Protocol Backup initialized successfully');
   }
@@ -153,6 +154,17 @@ class ProtocolBackup {
         owner: await this.contracts.metricsCollector.owner()
       };
 
+      // Collect ProtocolMonitor data
+      this.backupData.contracts.protocolMonitor = {
+        address: this.contracts.protocolMonitor.address,
+        stablecoin: await this.contracts.protocolMonitor.stablecoin(),
+        collateralManager: await this.contracts.protocolMonitor.collateralManager(),
+        priceOracle: await this.contracts.protocolMonitor.priceOracle(),
+        securityManager: await this.contracts.protocolMonitor.securityManager(),
+        paused: await this.contracts.protocolMonitor.paused(),
+        owner: await this.contracts.protocolMonitor.owner()
+      };
+
       // Collect protocol state
       await this.collectProtocolState();
 
@@ -211,6 +223,24 @@ class ProtocolBackup {
           timestamp: timestamp.toString()
         });
       }
+
+      // Get performance state
+      const performance = await this.contracts.protocolMonitor.getPerformanceMetrics();
+      this.backupData.state.performance = {
+        totalTransactions: performance.totalTransactions.toString(),
+        averageGasUsed: performance.averageGasUsed.toString(),
+        totalGasUsed: performance.totalGasUsed.toString(),
+        lastUpdate: performance.lastUpdate.toString()
+      };
+
+      // Get health state
+      const health = await this.contracts.protocolMonitor.getHealthStatus();
+      this.backupData.state.health = {
+        isHealthy: health.isHealthy,
+        lastCheck: health.lastCheck.toString(),
+        reason: health.reason,
+        errorCount: health.errorCount.toString()
+      };
 
       console.log('✅ Protocol state collected successfully');
 
