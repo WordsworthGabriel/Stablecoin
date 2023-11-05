@@ -27,6 +27,7 @@ class ProtocolOptimizer {
     this.contracts.priceOracle = await ethers.getContractAt('PriceOracle', contractAddresses.priceOracle);
     this.contracts.securityManager = await ethers.getContractAt('SecurityManager', contractAddresses.securityManager);
     this.contracts.metricsCollector = await ethers.getContractAt('MetricsCollector', contractAddresses.metricsCollector);
+    this.contracts.protocolMonitor = await ethers.getContractAt('ProtocolMonitor', contractAddresses.protocolMonitor);
 
     console.log('✅ Protocol Optimizer initialized successfully');
   }
