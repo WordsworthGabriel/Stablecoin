@@ -31,6 +31,7 @@ class ProtocolAuditor {
     this.contracts.governance = await ethers.getContractAt('Governance', contractAddresses.governance);
     this.contracts.securityManager = await ethers.getContractAt('SecurityManager', contractAddresses.securityManager);
     this.contracts.metricsCollector = await ethers.getContractAt('MetricsCollector', contractAddresses.metricsCollector);
+    this.contracts.protocolMonitor = await ethers.getContractAt('ProtocolMonitor', contractAddresses.protocolMonitor);
 
     console.log('✅ Protocol Auditor initialized successfully');
   }
@@ -92,7 +93,8 @@ class ProtocolAuditor {
         { name: 'PriceOracle', contract: this.contracts.priceOracle },
         { name: 'GovernanceToken', contract: this.contracts.governanceToken },
         { name: 'SecurityManager', contract: this.contracts.securityManager },
-        { name: 'MetricsCollector', contract: this.contracts.metricsCollector }
+        { name: 'MetricsCollector', contract: this.contracts.metricsCollector },
+        { name: 'ProtocolMonitor', contract: this.contracts.protocolMonitor }
       ];
 
       for (const { name, contract } of contracts) {
@@ -132,7 +134,8 @@ class ProtocolAuditor {
         { name: 'CollateralManager', contract: this.contracts.collateralManager },
         { name: 'PriceOracle', contract: this.contracts.priceOracle },
         { name: 'SecurityManager', contract: this.contracts.securityManager },
-        { name: 'MetricsCollector', contract: this.contracts.metricsCollector }
+        { name: 'MetricsCollector', contract: this.contracts.metricsCollector },
+        { name: 'ProtocolMonitor', contract: this.contracts.protocolMonitor }
       ];
 
       for (const { name, contract } of contracts) {
