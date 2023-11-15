@@ -29,6 +29,7 @@ class HealthChecker {
     this.contracts.governance = await ethers.getContractAt('Governance', contractAddresses.governance);
     this.contracts.securityManager = await ethers.getContractAt('SecurityManager', contractAddresses.securityManager);
     this.contracts.metricsCollector = await ethers.getContractAt('MetricsCollector', contractAddresses.metricsCollector);
+    this.contracts.protocolMonitor = await ethers.getContractAt('ProtocolMonitor', contractAddresses.protocolMonitor);
 
     console.log('✅ Health Checker initialized successfully');
   }
@@ -52,6 +53,7 @@ class HealthChecker {
       await this.checkContract('Governance', this.contracts.governance, healthStatus);
       await this.checkContract('SecurityManager', this.contracts.securityManager, healthStatus);
       await this.checkContract('MetricsCollector', this.contracts.metricsCollector, healthStatus);
+      await this.checkContract('ProtocolMonitor', this.contracts.protocolMonitor, healthStatus);
 
       // Determine overall health
       this.determineOverallHealth(healthStatus);
@@ -103,6 +105,28 @@ class HealthChecker {
         }
       } catch (error) {
         // Contract might not have emergency mode function
+      }
+
+      // Check contract balance
+      try {
+        const balance = await ethers.provider.getBalance(contract.address);
+        if (balance.eq(0)) {
+          contractHealth.issues.push('Contract has no ETH balance');
+        }
+      } catch (error) {
+        // Contract might not need ETH balance
+      }
+
+      // Check contract code
+      try {
+        const code = await ethers.provider.getCode(contract.address);
+        if (code === '0x') {
+          contractHealth.status = 'error';
+          contractHealth.issues.push('Contract code not found');
+        }
+      } catch (error) {
+        contractHealth.status = 'error';
+        contractHealth.issues.push('Failed to check contract code');
       }
 
       healthStatus.contracts[contractName] = contractHealth;
@@ -158,7 +182,8 @@ class HealthChecker {
       unhealthyContracts: 0,
       pausedContracts: 0,
       emergencyContracts: 0,
-      errorContracts: 0
+      errorContracts: 0,
+      totalIssues: 0
     };
 
     // Count contracts by status
@@ -180,6 +205,8 @@ class HealthChecker {
           summary.errorContracts++;
           break;
       }
+      
+      summary.totalIssues += contract.issues?.length || 0;
     });
 
     return summary;
