@@ -29,6 +29,7 @@ class SecurityScanner {
     this.contracts.governance = await ethers.getContractAt('Governance', contractAddresses.governance);
     this.contracts.securityManager = await ethers.getContractAt('SecurityManager', contractAddresses.securityManager);
     this.contracts.metricsCollector = await ethers.getContractAt('MetricsCollector', contractAddresses.metricsCollector);
+    this.contracts.protocolMonitor = await ethers.getContractAt('ProtocolMonitor', contractAddresses.protocolMonitor);
 
     console.log('✅ Security Scanner initialized successfully');
   }
@@ -59,6 +60,7 @@ class SecurityScanner {
       await this.scanContract('Governance', this.contracts.governance, scanResults);
       await this.scanContract('SecurityManager', this.contracts.securityManager, scanResults);
       await this.scanContract('MetricsCollector', this.contracts.metricsCollector, scanResults);
+      await this.scanContract('ProtocolMonitor', this.contracts.protocolMonitor, scanResults);
 
       // Calculate overall risk
       this.calculateOverallRisk(scanResults);
